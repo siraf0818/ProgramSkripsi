@@ -1,5 +1,6 @@
 import React, {memo, useCallback, useMemo, useRef, useState} from 'react';
 import {
+  NativeModules,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -8,6 +9,7 @@ import {
   Text,
   TextInput,
   View,
+  Platform,
 } from 'react-native';
 
 type BenchmarkMode = 'baseline' | 'memoized';
@@ -27,9 +29,30 @@ type ItemInsights = {
   label: string;
 };
 
+type LeakHandle = {
+  id: number;
+  intervalId: ReturnType<typeof setInterval>;
+  retainedPayloads: string[][];
+};
+
 const CATEGORIES = ['Grocery', 'Electronics', 'Home', 'Sports'] as const;
 const CATALOG_SIZE = 100;
 const LIST_WORKLOAD = 1600;
+const LEAK_BATCH_SIZE = 500;
+const LEAK_STRING_SIZE = 2048;
+const LEAK_INTERVAL_MS = 1000;
+
+const NativeLeakController = NativeModules.NativeLeakController as
+  | undefined
+  | {
+      startLeakMode: () => void;
+      addLeakBurst: () => void;
+      stopLeakMode: () => void;
+      leakActivityAndFinish: () => void;
+    };
+
+const DEBUG_LEAK_HANDLES: LeakHandle[] = [];
+let leakHandleSequence = 0;
 
 function createCatalog(): CatalogItem[] {
   return Array.from({length: CATALOG_SIZE}, (_, index) => {
@@ -66,6 +89,40 @@ function buildItemInsights(item: CatalogItem, isInCart: boolean): ItemInsights {
     workload,
     label: isInCart ? 'In cart' : 'Ready to add',
   };
+}
+
+function createLeakPayload(batchId: number, burstId: number): string[] {
+  return Array.from({length: LEAK_BATCH_SIZE}, (_, index) => {
+    return `leak-${batchId}-${burstId}-${index}-${'x'.repeat(LEAK_STRING_SIZE)}`;
+  });
+}
+
+function startDebugLeakMode(): number {
+  const id = ++leakHandleSequence;
+  const retainedPayloads: string[][] = [createLeakPayload(id, 0)];
+
+  const intervalId = setInterval(() => {
+    retainedPayloads.push(createLeakPayload(id, retainedPayloads.length));
+  }, LEAK_INTERVAL_MS);
+
+  DEBUG_LEAK_HANDLES.push({id, intervalId, retainedPayloads});
+  return id;
+}
+
+function stopDebugLeakMode(): void {
+  while (DEBUG_LEAK_HANDLES.length > 0) {
+    const handle = DEBUG_LEAK_HANDLES.pop();
+    if (handle) {
+      clearInterval(handle.intervalId);
+      handle.retainedPayloads.length = 0;
+    }
+  }
+}
+
+function getDebugLeakBatchCount(): number {
+  return DEBUG_LEAK_HANDLES.reduce((total, handle) => {
+    return total + handle.retainedPayloads.length;
+  }, 0);
 }
 
 type CatalogItemCardProps = {
@@ -184,6 +241,8 @@ function App(): React.JSX.Element {
   const [showCatalog, setShowCatalog] = useState(true);
   const [searchText, setSearchText] = useState('');
   const [parentTick, setParentTick] = useState(0);
+  const [leakModeEnabled, setLeakModeEnabled] = useState(false);
+  const [leakGeneration, setLeakGeneration] = useState(0);
 
   const catalog = useMemo(() => createCatalog(), []);
   const parentRenderCountRef = useRef(0);
@@ -227,7 +286,35 @@ function App(): React.JSX.Element {
     setShowCatalog(true);
     setSearchText('');
     setParentTick(0);
+    stopDebugLeakMode();
+    setLeakModeEnabled(false);
+    setLeakGeneration(0);
   }, []);
+
+  const toggleLeakMode = useCallback(() => {
+    if (Platform.OS !== 'android' || !NativeLeakController) {
+      startDebugLeakMode();
+      setLeakGeneration(value => value + 1);
+      return;
+    }
+
+    setLeakModeEnabled(current => {
+      const next = !current;
+
+      if (next) {
+        NativeLeakController.startLeakMode();
+        startDebugLeakMode();
+      } else {
+        NativeLeakController.stopLeakMode();
+        stopDebugLeakMode();
+      }
+
+      return next;
+    });
+    setLeakGeneration(value => value + 1);
+  }, []);
+
+  const leakBatchCount = getDebugLeakBatchCount();
 
   const CatalogCard = mode === 'memoized' ? MemoizedCatalogItemCard : BaselineCatalogItemCard;
 
@@ -246,6 +333,7 @@ function App(): React.JSX.Element {
             <View style={styles.metricsRow}>
               <Metric label="Parent renders" value={parentRenderCountRef.current} />
               <Metric label="Stimulus ticks" value={parentTick} />
+              <Metric label="Leak batches" value={leakBatchCount} />
               <Metric label="Visible items" value={visibleCatalog.length} />
               <Metric label="Cart items" value={cartCount} />
               <Metric label="Mounted" value={showCatalog ? 'Yes' : 'No'} />
@@ -348,6 +436,67 @@ function App(): React.JSX.Element {
             <Text style={styles.sectionBody}>
               Toggle the catalog off and on several times, then inspect the memory timeline in Flipper LeakCanary. If rows or derived objects are retained after unmount, the leak will be easier to spot.
             </Text>
+          </View>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Intentional leak mode</Text>
+            <Text style={styles.sectionBody}>
+              This debug-only switch intentionally retains growing JS payloads so you can reproduce a leak path and watch the heap grow in Flipper or React Native DevTools. Turn it on, wait a few seconds, then inspect memory. Turn it off to release the retained references.
+            </Text>
+            <Text style={styles.filterHint}>
+              Leak mode is {leakModeEnabled ? 'ON' : 'OFF'}; generation {leakGeneration}.
+            </Text>
+
+            <View style={styles.buttonRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={toggleLeakMode}
+                style={({pressed}) => [
+                  styles.actionButton,
+                  leakModeEnabled ? styles.actionButtonDanger : styles.actionButtonSecondary,
+                  pressed && styles.itemButtonPressed,
+                ]}
+                testID="toggle-leak-mode">
+                <Text style={styles.actionButtonText}>
+                  {leakModeEnabled ? 'Stop leak mode' : 'Start leak mode'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  if (Platform.OS === 'android' && NativeLeakController) {
+                    NativeLeakController.addLeakBurst();
+                  }
+                  startDebugLeakMode();
+                  setLeakModeEnabled(true);
+                  setLeakGeneration(value => value + 1);
+                }}
+                style={({pressed}) => [
+                  styles.actionButton,
+                  styles.actionButtonSecondary,
+                  pressed && styles.itemButtonPressed,
+                ]}
+                testID="leak-burst">
+                <Text style={styles.actionButtonText}>Add leak burst</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  if (Platform.OS === 'android' && NativeLeakController) {
+                    NativeLeakController.leakActivityAndFinish();
+                  }
+                }}
+                style={({pressed}) => [
+                  styles.actionButton,
+                  styles.actionButtonDanger,
+                  pressed && styles.itemButtonPressed,
+                ]}
+                testID="trigger-native-activity-leak">
+                <Text style={styles.actionButtonText}>Leak current Activity</Text>
+              </Pressable>
+            </View>
           </View>
 
           {showCatalog ? (
