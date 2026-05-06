@@ -10,8 +10,18 @@ import App from '../App';
 import {it} from '@jest/globals';
 
 // Note: test renderer must be required after react-native.
-import renderer from 'react-test-renderer';
+import {act, create} from 'react-test-renderer';
 
-it('renders correctly', () => {
-  renderer.create(<App />);
+it('renders the benchmark lab and toggles cart state', () => {
+  const renderer = create(<App />);
+
+  expect(renderer.root.findByProps({testID: 'memoization-lab'})).toBeTruthy();
+
+  act(() => {
+    renderer.root.findByProps({testID: 'item-1-toggle'}).props.onPress();
+  });
+
+  expect(renderer.root.findByProps({testID: 'item-1-status'}).props.children).toBe(
+    'In cart',
+  );
 });

@@ -8,6 +8,9 @@ require Pod::Executable.execute_command('node', ['-p',
 platform :ios, min_ios_version_supported
 prepare_react_native_project!
 
+# Flipper dependency
+flipper_enabled = ENV['FLIPPER_ENABLED'] != 'false'
+
 linkage = ENV['USE_FRAMEWORKS']
 if linkage != nil
   Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
@@ -23,6 +26,11 @@ target 'Program' do
     :app_path => "#{Pod::Config.instance.installation_root}/.."
   )
 
+  if flipper_enabled
+    pod 'FlipperKit', '~> 0.213.0', :configuration => 'Debug'
+    pod 'FlipperKit/SKIOSNetworkPlugin', '~> 0.213.0', :configuration => 'Debug'
+  end
+
   target 'ProgramTests' do
     inherit! :complete
     # Pods for testing
@@ -36,5 +44,16 @@ target 'Program' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+    
+    # Flipper post-install hook
+    if flipper_enabled
+      installer.pods_project.targets.each do |target|
+        if target.name == 'YogaKit'
+          target.build_configurations.each do |config|
+            config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= ['$(inherited)', 'FLIPPER_ENABLED=1']
+          end
+        end
+      end
+    end
   end
 end
