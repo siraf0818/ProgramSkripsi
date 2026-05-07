@@ -1,6 +1,5 @@
 import React, {memo, useCallback, useMemo, useRef, useState} from 'react';
 import {
-  NativeModules,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -9,7 +8,6 @@ import {
   Text,
   TextInput,
   View,
-  Platform,
 } from 'react-native';
 
 type BenchmarkMode = 'baseline' | 'memoized';
@@ -29,30 +27,9 @@ type ItemInsights = {
   label: string;
 };
 
-type LeakHandle = {
-  id: number;
-  intervalId: ReturnType<typeof setInterval>;
-  retainedPayloads: string[][];
-};
-
 const CATEGORIES = ['Grocery', 'Electronics', 'Home', 'Sports'] as const;
 const CATALOG_SIZE = 100;
 const LIST_WORKLOAD = 1600;
-const LEAK_BATCH_SIZE = 500;
-const LEAK_STRING_SIZE = 2048;
-const LEAK_INTERVAL_MS = 1000;
-
-const NativeLeakController = NativeModules.NativeLeakController as
-  | undefined
-  | {
-      startLeakMode: () => void;
-      addLeakBurst: () => void;
-      stopLeakMode: () => void;
-      leakActivityAndFinish: () => void;
-    };
-
-const DEBUG_LEAK_HANDLES: LeakHandle[] = [];
-let leakHandleSequence = 0;
 
 function createCatalog(): CatalogItem[] {
   return Array.from({length: CATALOG_SIZE}, (_, index) => {
@@ -87,42 +64,8 @@ function buildItemInsights(item: CatalogItem, isInCart: boolean): ItemInsights {
   return {
     checksum,
     workload,
-    label: isInCart ? 'In cart' : 'Ready to add',
+    label: isInCart ? 'Di keranjang' : 'Siap tambahkan',
   };
-}
-
-function createLeakPayload(batchId: number, burstId: number): string[] {
-  return Array.from({length: LEAK_BATCH_SIZE}, (_, index) => {
-    return `leak-${batchId}-${burstId}-${index}-${'x'.repeat(LEAK_STRING_SIZE)}`;
-  });
-}
-
-function startDebugLeakMode(): number {
-  const id = ++leakHandleSequence;
-  const retainedPayloads: string[][] = [createLeakPayload(id, 0)];
-
-  const intervalId = setInterval(() => {
-    retainedPayloads.push(createLeakPayload(id, retainedPayloads.length));
-  }, LEAK_INTERVAL_MS);
-
-  DEBUG_LEAK_HANDLES.push({id, intervalId, retainedPayloads});
-  return id;
-}
-
-function stopDebugLeakMode(): void {
-  while (DEBUG_LEAK_HANDLES.length > 0) {
-    const handle = DEBUG_LEAK_HANDLES.pop();
-    if (handle) {
-      clearInterval(handle.intervalId);
-      handle.retainedPayloads.length = 0;
-    }
-  }
-}
-
-function getDebugLeakBatchCount(): number {
-  return DEBUG_LEAK_HANDLES.reduce((total, handle) => {
-    return total + handle.retainedPayloads.length;
-  }, 0);
 }
 
 type CatalogItemCardProps = {
@@ -152,7 +95,7 @@ function ItemCardContent({
         <View style={styles.itemTitleBlock}>
           <Text style={styles.itemName}>{item.name}</Text>
           <Text style={styles.itemMeta}>
-            {item.category} - {formatCurrency(item.price)} - Stock {item.stock}
+            {item.category} - {formatCurrency(item.price)} - Stok {item.stock}
           </Text>
         </View>
         <View
@@ -183,7 +126,7 @@ function ItemCardContent({
         ]}
         testID={`item-${item.id}-toggle`}>
         <Text style={styles.itemButtonText}>
-          {isInCart ? 'Remove from cart' : 'Add to cart'}
+          {isInCart ? 'Hapus dari keranjang' : 'Tambah ke keranjang'}
         </Text>
       </Pressable>
     </View>
@@ -241,8 +184,6 @@ function App(): React.JSX.Element {
   const [showCatalog, setShowCatalog] = useState(true);
   const [searchText, setSearchText] = useState('');
   const [parentTick, setParentTick] = useState(0);
-  const [leakModeEnabled, setLeakModeEnabled] = useState(false);
-  const [leakGeneration, setLeakGeneration] = useState(0);
 
   const catalog = useMemo(() => createCatalog(), []);
   const parentRenderCountRef = useRef(0);
@@ -286,35 +227,7 @@ function App(): React.JSX.Element {
     setShowCatalog(true);
     setSearchText('');
     setParentTick(0);
-    stopDebugLeakMode();
-    setLeakModeEnabled(false);
-    setLeakGeneration(0);
   }, []);
-
-  const toggleLeakMode = useCallback(() => {
-    if (Platform.OS !== 'android' || !NativeLeakController) {
-      startDebugLeakMode();
-      setLeakGeneration(value => value + 1);
-      return;
-    }
-
-    setLeakModeEnabled(current => {
-      const next = !current;
-
-      if (next) {
-        NativeLeakController.startLeakMode();
-        startDebugLeakMode();
-      } else {
-        NativeLeakController.stopLeakMode();
-        stopDebugLeakMode();
-      }
-
-      return next;
-    });
-    setLeakGeneration(value => value + 1);
-  }, []);
-
-  const leakBatchCount = getDebugLeakBatchCount();
 
   const CatalogCard = mode === 'memoized' ? MemoizedCatalogItemCard : BaselineCatalogItemCard;
 
@@ -324,26 +237,25 @@ function App(): React.JSX.Element {
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={styles.safeArea}>
         <View style={styles.screen} testID="memoization-lab">
           <View style={styles.heroCard}>
-            <Text style={styles.kicker}>Research lab</Text>
-            <Text style={styles.heroTitle}>Memoization impact benchmark</Text>
+            <Text style={styles.kicker}>Lab Penelitian</Text>
+            <Text style={styles.heroTitle}>Benchmark Dampak Memoization</Text>
             <Text style={styles.heroBody}>
-              Compare baseline rendering against useMemo and memo while you profile with React Native DevTools and inspect memory behavior in Flipper LeakCanary.
+              Bandingkan baseline rendering melawan useMemo dan memo sambil Anda memprofilkan dengan React Native DevTools dan memeriksa perilaku memori dalam Flipper LeakCanary.
             </Text>
 
             <View style={styles.metricsRow}>
-              <Metric label="Parent renders" value={parentRenderCountRef.current} />
-              <Metric label="Stimulus ticks" value={parentTick} />
-              <Metric label="Leak batches" value={leakBatchCount} />
-              <Metric label="Visible items" value={visibleCatalog.length} />
-              <Metric label="Cart items" value={cartCount} />
-              <Metric label="Mounted" value={showCatalog ? 'Yes' : 'No'} />
+              <Metric label="Render Induk" value={parentRenderCountRef.current} />
+              <Metric label="Tik Stimulus" value={parentTick} />
+              <Metric label="Item Terlihat" value={visibleCatalog.length} />
+              <Metric label="Item Keranjang" value={cartCount} />
+              <Metric label="Dipasang" value={showCatalog ? 'Ya' : 'Tidak'} />
             </View>
           </View>
 
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Profiling controls</Text>
+            <Text style={styles.sectionTitle}>Kontrol Profiling</Text>
             <Text style={styles.sectionBody}>
-              Use the baseline mode to create extra rerenders, then switch to memoized mode and repeat the same actions. The item render counts should stabilize for unchanged rows.
+              Gunakan mode baseline untuk membuat rerenders tambahan, kemudian beralih ke mode memoized dan ulangi tindakan yang sama. Jumlah render item harus stabil untuk baris yang tidak berubah.
             </Text>
 
             <View style={styles.buttonRow}>
@@ -385,7 +297,9 @@ function App(): React.JSX.Element {
 
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setShowCatalog(current => !current)}
+                onPress={() => {
+                  setShowCatalog(current => !current);
+                }}
                 style={({pressed}) => [
                   styles.actionButton,
                   styles.actionButtonSecondary,
@@ -393,7 +307,7 @@ function App(): React.JSX.Element {
                 ]}
                 testID="toggle-catalog">
                 <Text style={styles.actionButtonText}>
-                  {showCatalog ? 'Hide catalog' : 'Show catalog'}
+                  {showCatalog ? 'Sembunyikan katalog' : 'Tampilkan katalog'}
                 </Text>
               </Pressable>
 
@@ -406,97 +320,39 @@ function App(): React.JSX.Element {
                   pressed && styles.itemButtonPressed,
                 ]}
                 testID="reset-lab">
-                <Text style={styles.actionButtonText}>Reset lab</Text>
+                <Text style={styles.actionButtonText}>Atur Ulang Lab</Text>
               </Pressable>
             </View>
           </View>
 
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Filter the catalog</Text>
+            <Text style={styles.sectionTitle}>Filter katalog</Text>
             <Text style={styles.sectionBody}>
-              Filtering keeps the list at 100 items or fewer while still letting you exercise rerenders, memoized derivations, and list teardown for leak checks.
+              Penyaringan membuat daftar tetap 100 items atau lebih sedikit sambil masih memungkinkan Anda melakukan latihan rerenders, memoized derivations, dan list teardown untuk pemeriksaan kebocoran.
             </Text>
             <TextInput
               autoCapitalize="none"
               autoCorrect={false}
               onChangeText={setSearchText}
-              placeholder="Search item name or category"
+              placeholder="Cari nama atau kategori item"
               placeholderTextColor="#7c8ca3"
               style={styles.searchInput}
               testID="catalog-search"
               value={searchText}
             />
             <Text style={styles.filterHint}>
-              Showing {visibleCatalog.length} of {CATALOG_SIZE} items. Carted rows in the filtered result: {activeItemCount}.
+              Menampilkan {visibleCatalog.length} dari {CATALOG_SIZE} item. Baris di keranjang dalam hasil yang disaring: {activeItemCount}.
             </Text>
           </View>
 
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>LeakCanary validation path</Text>
+            <Text style={styles.sectionTitle}>Jalur validasi LeakCanary</Text>
             <Text style={styles.sectionBody}>
-              Toggle the catalog off and on several times, then inspect the memory timeline in Flipper LeakCanary. If rows or derived objects are retained after unmount, the leak will be easier to spot.
-            </Text>
-          </View>
-
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Intentional leak mode</Text>
-            <Text style={styles.sectionBody}>
-              This debug-only switch intentionally retains growing JS payloads so you can reproduce a leak path and watch the heap grow in Flipper or React Native DevTools. Turn it on, wait a few seconds, then inspect memory. Turn it off to release the retained references.
+              Nyalakan dan matikan katalog beberapa kali, kemudian periksa timeline memori dalam Flipper LeakCanary. Jika baris atau derived objects dipertahankan setelah unmount, kebocoran akan lebih mudah diketahui.
             </Text>
             <Text style={styles.filterHint}>
-              Leak mode is {leakModeEnabled ? 'ON' : 'OFF'}; generation {leakGeneration}.
+              Lakukan penelitian memoization Anda secara alami. Jika ada kebocoran memori nyata terjadi (misalnya, dari improper cleanup), LeakCanary akan mendeteksi dan memberitahu Anda.
             </Text>
-
-            <View style={styles.buttonRow}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={toggleLeakMode}
-                style={({pressed}) => [
-                  styles.actionButton,
-                  leakModeEnabled ? styles.actionButtonDanger : styles.actionButtonSecondary,
-                  pressed && styles.itemButtonPressed,
-                ]}
-                testID="toggle-leak-mode">
-                <Text style={styles.actionButtonText}>
-                  {leakModeEnabled ? 'Stop leak mode' : 'Start leak mode'}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  if (Platform.OS === 'android' && NativeLeakController) {
-                    NativeLeakController.addLeakBurst();
-                  }
-                  startDebugLeakMode();
-                  setLeakModeEnabled(true);
-                  setLeakGeneration(value => value + 1);
-                }}
-                style={({pressed}) => [
-                  styles.actionButton,
-                  styles.actionButtonSecondary,
-                  pressed && styles.itemButtonPressed,
-                ]}
-                testID="leak-burst">
-                <Text style={styles.actionButtonText}>Add leak burst</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  if (Platform.OS === 'android' && NativeLeakController) {
-                    NativeLeakController.leakActivityAndFinish();
-                  }
-                }}
-                style={({pressed}) => [
-                  styles.actionButton,
-                  styles.actionButtonDanger,
-                  pressed && styles.itemButtonPressed,
-                ]}
-                testID="trigger-native-activity-leak">
-                <Text style={styles.actionButtonText}>Leak current Activity</Text>
-              </Pressable>
-            </View>
           </View>
 
           {showCatalog ? (
@@ -512,9 +368,9 @@ function App(): React.JSX.Element {
             </View>
           ) : (
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>Catalog hidden</Text>
+              <Text style={styles.sectionTitle}>Katalog Disembunyikan</Text>
               <Text style={styles.sectionBody}>
-                Turn the list back on to continue profiling the item rows and to force another mount cycle for memory leak inspection.
+                Nyalakan daftar kembali untuk melanjutkan profiling baris item dan memaksa siklus pemasangan lain untuk pemeriksaan kebocoran memori.
               </Text>
             </View>
           )}

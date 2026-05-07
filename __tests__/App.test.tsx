@@ -22,6 +22,6 @@ it('renders the benchmark lab and toggles cart state', () => {
   });
 
   expect(renderer.root.findByProps({testID: 'item-1-status'}).props.children).toBe(
-    'In cart',
+    'Di keranjang',
   );
 });
