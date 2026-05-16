@@ -183,7 +183,6 @@ function App(): React.JSX.Element {
   const [cartIds, setCartIds] = useState<Set<number>>(() => new Set());
   const [showCatalog, setShowCatalog] = useState(true);
   const [searchText, setSearchText] = useState('');
-  const [parentTick, setParentTick] = useState(0);
 
   const catalog = useMemo(() => createCatalog(), []);
   const parentRenderCountRef = useRef(0);
@@ -205,7 +204,6 @@ function App(): React.JSX.Element {
   }, [catalog, searchText]);
 
   const cartCount = cartIds.size;
-  const activeItemCount = visibleCatalog.filter(item => cartIds.has(item.id)).length;
 
   const toggleCart = useCallback((id: number) => {
     setCartIds(current => {
@@ -226,7 +224,6 @@ function App(): React.JSX.Element {
     setCartIds(new Set());
     setShowCatalog(true);
     setSearchText('');
-    setParentTick(0);
   }, []);
 
   const CatalogCard = mode === 'memoized' ? MemoizedCatalogItemCard : BaselineCatalogItemCard;
@@ -237,27 +234,24 @@ function App(): React.JSX.Element {
       <ScrollView contentInsetAdjustmentBehavior="automatic" style={styles.safeArea}>
         <View style={styles.screen} testID="memoization-lab">
           <View style={styles.heroCard}>
-            <Text style={styles.kicker}>Lab Penelitian</Text>
-            <Text style={styles.heroTitle}>Benchmark Dampak Memoization</Text>
+            <Text style={styles.heroTitle}>Benchmark Memoization</Text>
             <Text style={styles.heroBody}>
-              Bandingkan baseline rendering melawan useMemo dan memo sambil Anda memprofilkan dengan React Native DevTools dan memeriksa perilaku memori dalam Flipper LeakCanary.
+              Aplikasi untuk uji perbadingan baseline component dan memoized component dengan React Native DevTools untuk profiling dan Flipper LeakCanary untuk deteksi memory leak.
             </Text>
 
             <View style={styles.metricsRow}>
               <Metric label="Render Induk" value={parentRenderCountRef.current} />
-              <Metric label="Tik Stimulus" value={parentTick} />
-              <Metric label="Item Terlihat" value={visibleCatalog.length} />
+              <Metric label="Item Tampil" value={visibleCatalog.length} />
               <Metric label="Item Keranjang" value={cartCount} />
-              <Metric label="Dipasang" value={showCatalog ? 'Ya' : 'Tidak'} />
+              <Metric label="State Katalog" value={showCatalog ? 'Mounted' : 'Unmounted'} />
             </View>
           </View>
 
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Kontrol Profiling</Text>
             <Text style={styles.sectionBody}>
-              Gunakan mode baseline untuk membuat rerenders tambahan, kemudian beralih ke mode memoized dan ulangi tindakan yang sama. Jumlah render item harus stabil untuk baris yang tidak berubah.
+              Menu untuk kontrol profiling aplikasi benchmark.
             </Text>
-
             <View style={styles.buttonRow}>
               <Pressable
                 accessibilityRole="button"
@@ -285,18 +279,6 @@ function App(): React.JSX.Element {
 
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setParentTick(value => value + 1)}
-                style={({pressed}) => [
-                  styles.actionButton,
-                  styles.actionButtonSecondary,
-                  pressed && styles.itemButtonPressed,
-                ]}
-                testID="trigger-parent-rerender">
-                <Text style={styles.actionButtonText}>Trigger parent rerender</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
                 onPress={() => {
                   setShowCatalog(current => !current);
                 }}
@@ -307,7 +289,7 @@ function App(): React.JSX.Element {
                 ]}
                 testID="toggle-catalog">
                 <Text style={styles.actionButtonText}>
-                  {showCatalog ? 'Sembunyikan katalog' : 'Tampilkan katalog'}
+                  {showCatalog ? 'Show katalog' : 'Hide katalog'}
                 </Text>
               </Pressable>
 
@@ -320,7 +302,7 @@ function App(): React.JSX.Element {
                   pressed && styles.itemButtonPressed,
                 ]}
                 testID="reset-lab">
-                <Text style={styles.actionButtonText}>Atur Ulang Lab</Text>
+                <Text style={styles.actionButtonText}>Reset</Text>
               </Pressable>
             </View>
           </View>
@@ -328,30 +310,19 @@ function App(): React.JSX.Element {
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Filter katalog</Text>
             <Text style={styles.sectionBody}>
-              Penyaringan membuat daftar tetap 100 items atau lebih sedikit sambil masih memungkinkan Anda melakukan latihan rerenders, memoized derivations, dan list teardown untuk pemeriksaan kebocoran.
+              Menu untuk filter item dalam katalog.
             </Text>
             <TextInput
               autoCapitalize="none"
               autoCorrect={false}
-              onChangeText={setSearchText}
+              onSubmitEditing={e => setSearchText(e.nativeEvent.text ?? '')}
               placeholder="Cari nama atau kategori item"
               placeholderTextColor="#7c8ca3"
               style={styles.searchInput}
               testID="catalog-search"
-              value={searchText}
             />
             <Text style={styles.filterHint}>
-              Menampilkan {visibleCatalog.length} dari {CATALOG_SIZE} item. Baris di keranjang dalam hasil yang disaring: {activeItemCount}.
-            </Text>
-          </View>
-
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Jalur validasi LeakCanary</Text>
-            <Text style={styles.sectionBody}>
-              Nyalakan dan matikan katalog beberapa kali, kemudian periksa timeline memori dalam Flipper LeakCanary. Jika baris atau derived objects dipertahankan setelah unmount, kebocoran akan lebih mudah diketahui.
-            </Text>
-            <Text style={styles.filterHint}>
-              Lakukan penelitian memoization Anda secara alami. Jika ada kebocoran memori nyata terjadi (misalnya, dari improper cleanup), LeakCanary akan mendeteksi dan memberitahu Anda.
+              Menampilkan {visibleCatalog.length} dari {CATALOG_SIZE} item.
             </Text>
           </View>
 
@@ -368,10 +339,7 @@ function App(): React.JSX.Element {
             </View>
           ) : (
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>Katalog Disembunyikan</Text>
-              <Text style={styles.sectionBody}>
-                Nyalakan daftar kembali untuk melanjutkan profiling baris item dan memaksa siklus pemasangan lain untuk pemeriksaan kebocoran memori.
-              </Text>
+              <Text style={styles.sectionTitleEmpty}>Katalog Disembunyikan</Text>
             </View>
           )}
         </View>
@@ -406,16 +374,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 20,
   },
-  kicker: {
-    color: '#88d7ff',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    marginBottom: 8,
-    textTransform: 'uppercase',
-  },
   heroTitle: {
-    color: '#f5f7fb',
+    color: '#88d7ff',
     fontSize: 30,
     fontWeight: '800',
     lineHeight: 36,
@@ -467,6 +427,11 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
     marginBottom: 8,
+  },
+  sectionTitleEmpty: {
+    color: '#f5f7fb',
+    fontSize: 18,
+    fontWeight: '800',
   },
   sectionBody: {
     color: '#c8d2e3',
